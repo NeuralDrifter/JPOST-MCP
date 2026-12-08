@@ -36,6 +36,9 @@ func TestAdzunaErrorsNeverEchoResponseBodies(t *testing.T) {
 			if !strings.Contains(err.Error(), "Adzuna") || !strings.Contains(err.Error(), fmt.Sprint(status)) {
 				t.Fatalf("error lost source or status: %v", err)
 			}
+			if (status == 401 || status == 403) && !strings.Contains(err.Error(), "adzuna setup") {
+				t.Fatal("authentication error did not explain how to update OS credentials")
+			}
 		})
 	}
 }

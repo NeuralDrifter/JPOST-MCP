@@ -45,6 +45,10 @@ func testClient(t *testing.T) (context.Context, *mcp.ClientSession) {
 
 func fakeSettings(t *testing.T) {
 	t.Helper()
+	useCredentialBackend(t, &memoryCredentials{})
+	if err := adzunaStore.SaveAdzuna("fake-id", "fake-key"); err != nil {
+		t.Fatal(err)
+	}
 	dir := t.TempDir()
 	t.Setenv("JOBTRACK_DATA_DIR", dir)
 	t.Setenv("JPOST_PYTHON", filepath.Join(dir, "missing-python.exe"))

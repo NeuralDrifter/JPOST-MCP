@@ -31,14 +31,14 @@ func TestLoadReadsOnlyTheFieldsItNeeds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if creds.AdzunaAppID != "test-app-id" || creds.AdzunaAppKey != "test-app-key" {
-		t.Fatalf("adzuna credentials not loaded: present=%v", creds.AdzunaPresent())
+	if creds.AdzunaAppID != "" || creds.AdzunaAppKey != "" {
+		t.Fatal("settings loader must ignore plaintext Adzuna credentials")
 	}
 	if creds.PythonPath != `C:\Python\python.exe` {
 		t.Fatalf("pythonPath = %q", creds.PythonPath)
 	}
-	if !creds.AdzunaPresent() {
-		t.Fatal("AdzunaPresent should be true")
+	if creds.AdzunaPresent() {
+		t.Fatal("settings should not provide Adzuna credentials")
 	}
 }
 

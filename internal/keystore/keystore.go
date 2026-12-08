@@ -1,31 +1,21 @@
 // Copyright (c) 2026 Michael P. Burgus (https://github.com/NeuralDrifter)
 // SPDX-License-Identifier: MIT
 
-// Package keystore reads the API credentials J-POST stores, the same way
-// J-POST reads them — and nothing more. It is READ-ONLY by design: there is
-// no Save, no write-back, no rotation. The standalone server must never be
-// able to overwrite the keys Michael keeps in J-POST's settings file.
-//
-// The store is the same file J-POST uses:
-//
-//	<data dir>/settings.json      (JSON, written by J-POST's SettingsStore)
-//
-// where the data dir is %USERPROFILE%\.jobtrack by default, overridable with
-// the JOBTRACK_DATA_DIR environment variable — both copied from
-// internal/settings/settings.go in J-POST (DefaultDataDir). Only the three
-// fields this server needs are decoded: adzunaAppId, adzunaAppKey, pythonPath.
-// Everything else in the file is ignored and never touched.
+// Package keystore keeps Adzuna credentials in the OS credential store and
+// reads optional Python configuration from J-POST settings. Legacy settings
+// are read only; plaintext API keys are used solely by an explicit import.
 package keystore
 
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 )
 
-// Credentials are the subset of J-POST's settings this server uses.
+// Credentials holds an Adzuna pair or local Python configuration.
 type Credentials struct {
 	AdzunaAppID  string
 	AdzunaAppKey string
@@ -46,7 +36,6 @@ func (c Credentials) AdzunaPresent() bool {
 type settingsJSON struct {
 	AdzunaAppID  string `json:"adzunaAppId"`
 	AdzunaAppKey string `json:"adzunaAppKey"`
-	PythonPath   string `json:"pythonPath"`
 }
 
 // DefaultDataDir mirrors settings.DefaultDataDir in J-POST.
@@ -61,26 +50,37 @@ func DefaultDataDir() string {
 	return filepath.Join(home, ".jobtrack")
 }
 
-// Load reads the credentials from the settings file in dir. A missing file is
-// not an error: it returns empty credentials (J-POST has simply not saved any
-// settings yet). The file is opened read-only and is never modified.
+// Load reads Python settings only. Adzuna searches use Store.LoadAdzuna.
 func Load(dir string) (Credentials, error) {
+	data, path, err := readSettings(dir)
+	if err != nil {
+		return Credentials{}, err
+	}
+	var raw struct {
+		PythonPath string `json:"pythonPath"`
+	}
+	if json.Unmarshal(data, &raw) != nil {
+		return Credentials{}, errors.New("invalid J-POST Python settings")
+	}
+	return Credentials{PythonPath: strings.TrimSpace(raw.PythonPath), SettingsFile: path}, nil
+}
+
+func readSettings(dir string) ([]byte, string, error) {
 	path := filepath.Join(dir, "settings.json")
-	data, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return Credentials{}, nil
+			return []byte("{}"), "", nil
 		}
-		return Credentials{}, err
+		return nil, "", errors.New("could not read J-POST settings")
 	}
-	var raw settingsJSON
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return Credentials{}, err
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, (1<<20)+1))
+	if err != nil || len(data) > 1<<20 {
+		return nil, "", errors.New("could not read J-POST settings (maximum 1 MiB)")
 	}
-	return Credentials{
-		AdzunaAppID:  strings.TrimSpace(raw.AdzunaAppID),
-		AdzunaAppKey: strings.TrimSpace(raw.AdzunaAppKey),
-		PythonPath:   strings.TrimSpace(raw.PythonPath),
-		SettingsFile: path,
-	}, nil
+	if !json.Valid(data) {
+		return nil, "", errors.New("invalid J-POST settings JSON")
+	}
+	return data, path, nil
 }

@@ -62,7 +62,7 @@ func getJSON(ctx context.Context, source, rawURL string, timeout time.Duration, 
 func errorMessage(source string, status int) string {
 	switch {
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
-		return fmt.Sprintf("%s rejected the API key (%d). Check it in J-POST's Settings.", source, status)
+		return fmt.Sprintf("%s rejected the API key (%d). Run jpost-standalone adzuna setup to update the OS credential store, or adzuna import after correcting J-POST's settings.", source, status)
 	case status == http.StatusTooManyRequests:
 		return fmt.Sprintf("%s is rate-limiting requests (%d). Try again later.", source, status)
 	case status >= 500:

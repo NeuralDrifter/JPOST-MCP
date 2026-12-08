@@ -16,7 +16,7 @@ import (
 	"jpostsearch/internal/search"
 )
 
-// loadCredentials reads J-POST's settings store (read-only).
+// loadCredentials reads optional Python settings, without loading API keys.
 func loadCredentials() (keystore.Credentials, error) {
 	return keystore.Load(keystore.DefaultDataDir())
 }
@@ -88,12 +88,12 @@ func textResult(text string, isError bool) *mcp.CallToolResult {
 }
 
 func fetchAdzuna(ctx context.Context, a searchArgs) ([]search.RawJob, error) {
-	creds, err := loadCredentials()
+	creds, err := adzunaStore.LoadAdzuna()
 	if err != nil {
-		return nil, fmt.Errorf("could not read J-POST's settings: %w", err)
+		return nil, err
 	}
 	if !creds.AdzunaPresent() {
-		return nil, fmt.Errorf("no Adzuna API key stored — add the Adzuna app id and key in J-POST's Settings first")
+		return nil, fmt.Errorf("Adzuna credentials missing; run jpost-standalone adzuna setup (or adzuna import for existing J-POST settings)")
 	}
 	return search.AdzunaSearch(ctx, creds.AdzunaAppID, creds.AdzunaAppKey, a.query(), a.options())
 }
@@ -113,7 +113,7 @@ func fetchJobSpy(ctx context.Context, a searchArgs, site string) ([]search.RawJo
 func registerTools(server *mcp.Server) {
 	server.AddTool(&mcp.Tool{
 		Name:        "search_adzuna",
-		Description: "Search Adzuna for jobs using the API key stored in J-POST's settings. Returns the postings found.",
+		Description: "Search Adzuna for jobs using credentials saved in the OS credential store. Returns the postings found.",
 		InputSchema: schemaWith(queryProperties, map[string]any{
 			"results": map[string]any{"type": "integer", "description": "How many results to return (default 20, max 50)."},
 		}),
@@ -136,7 +136,7 @@ func registerTools(server *mcp.Server) {
 	}, withSearchArgs(handleSearchJobs))
 	server.AddTool(&mcp.Tool{
 		Name:        "check_setup",
-		Description: "Report whether this server is ready to search: whether the Adzuna credentials are present in J-POST's settings (presence only, never the values), and whether a Python with JobSpy is available.",
+		Description: "Report whether Adzuna credentials are available in the OS credential store (never their values) and whether a Python with JobSpy is available.",
 		InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
 	}, handleCheckSetup)
 }
@@ -219,13 +219,18 @@ func (outcome searchOutcome) toolResult() *mcp.CallToolResult {
 
 func handleCheckSetup(ctx context.Context, _ *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	report := map[string]any{}
+	adzuna, keyErr := adzunaStore.LoadAdzuna()
+	report["adzuna_credentials"] = presence(adzuna.AdzunaPresent())
+	report["adzuna_credential_store"] = "OS credential store"
+	if keyErr != nil {
+		report["adzuna_credentials"] = "unavailable"
+		report["adzuna_error"] = keyErr.Error()
+	}
 	creds, err := loadCredentials()
 	if err != nil {
 		report["settings_error"] = err.Error()
-		return jsonResult(report, true), nil
 	}
 	report["settings_file"] = creds.SettingsFile
-	report["adzuna_credentials"] = presence(creds.AdzunaPresent())
 	python, err := findPython(creds)
 	if err != nil {
 		report["jobspy_python"] = "not found: " + err.Error()

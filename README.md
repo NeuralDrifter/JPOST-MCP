@@ -2,7 +2,7 @@
 
 A job search MCP server for AI assistants. It searches Adzuna, Indeed, LinkedIn, and ZipRecruiter and returns job details and links.
 
-This started as the search part of J-POST, separated into a small Go application for use with Muse. It works with MCP clients that support stdio. There is no interface to open: your MCP client runs the server and calls its tools.
+This started as the search part of J-POST, separated into a small Go application for use with Muse. You can connect over stdio or local HTTP. Muse can keep launching it over SSH as before.
 
 ## Setup
 
@@ -29,22 +29,33 @@ The server looks for a `venv` beside the executable or in its working directory.
 
 ### Adzuna
 
-If you already use J-POST, the server reads your saved credentials from `%USERPROFILE%\.jobtrack\settings.json`. It does not change that file.
+Adzuna is optional. To use it, run this once from a terminal:
 
-Otherwise, create that file with your Adzuna credentials:
-
-```json
-{
-  "adzunaAppId": "your-app-id",
-  "adzunaAppKey": "your-app-key"
-}
+```powershell
+.\jpost-standalone.exe adzuna setup
 ```
 
-You can use another settings folder by setting `JOBTRACK_DATA_DIR`. Adzuna currently searches US listings. You can use the JobSpy boards without Adzuna credentials.
+Enter your Adzuna app ID and API key when prompted. Input is hidden. Both are saved together in Windows Credential Manager, macOS Keychain, or Linux Secret Service, depending on your OS. Linux needs an unlocked Secret Service keyring.
+
+If you already have credentials saved by J-POST, you can import them instead:
+
+```powershell
+.\jpost-standalone.exe adzuna import
+```
+
+This copies them from `%USERPROFILE%\.jobtrack\settings.json` into the OS credential store. The original file is left unchanged. `JOBTRACK_DATA_DIR` can point to another settings folder. Searches read Adzuna credentials from the OS store, with no plaintext fallback.
+
+To remove this app's saved credentials, run `jpost-standalone.exe adzuna remove`. Run setup and the server as the same OS user. For setup over SSH, use an interactive terminal (`ssh -t`).
+
+Adzuna currently searches US listings. The JobSpy boards work without Adzuna credentials.
 
 ## Connect it to your assistant
 
-Add this entry to your client's MCP server configuration, replacing the path with the location of your build. The surrounding configuration format depends on the client.
+### Stdio (including Muse over SSH)
+
+Running the executable with no arguments starts stdio. You can also pass `--transport stdio`. It does not open a network port.
+
+Add this entry to your client's MCP configuration, replacing the path with your build's location. The surrounding format depends on the client.
 
 ```json
 {
@@ -59,7 +70,33 @@ Add this entry to your client's MCP server configuration, replacing the path wit
 
 Call `check_setup` first to check the credentials and Python installation. Then try a request like: "Find remote software developer jobs posted in the last 48 hours."
 
-To run the server on another computer, your client can launch it through SSH instead. The server communicates over stdin and stdout, so it does not need a web server or listening port.
+For Muse over SSH, keep the existing executable path and SSH command. No transport flags are needed. For example:
+
+```text
+ssh your-host C:\path\to\JPOST-MCP\jpost-standalone.exe
+```
+
+The credential store belongs to the user on the computer running the server.
+
+### HTTP
+
+For a local desktop client that connects to a URL, start the server separately:
+
+```powershell
+.\jpost-standalone.exe --transport http
+```
+
+Keep it running, then connect your client to `http://127.0.0.1:8787/mcp` using Streamable HTTP. Older SSE clients can use `http://127.0.0.1:8787/sse`; the server advertises the message endpoint automatically. `/messages` is also available as a POST alias for SSE sessions.
+
+To use a different port:
+
+```powershell
+.\jpost-standalone.exe --transport http --listen 127.0.0.1:9000
+```
+
+HTTP only accepts loopback addresses, so it is reachable from this computer. It rejects foreign browser origins. If your client supports custom headers, you can set `JPOST_HTTP_TOKEN` before starting the server and send `Authorization: Bearer <your-token>` on every HTTP request. This token is separate from your Adzuna key and does not affect stdio.
+
+Both transports expose the same tools. HTTP does not include remote hosting or OAuth login.
 
 ## Tools
 
@@ -68,7 +105,7 @@ To run the server on another computer, your client can launch it through SSH ins
 | `search_jobs` | Search multiple sources. Uses Adzuna and Indeed by default. |
 | `search_adzuna` | Search Adzuna only. |
 | `search_jobspy` | Search one board: `indeed`, `linkedin`, or `zip_recruiter`. |
-| `check_setup` | Check credentials and JobSpy availability without showing API keys. |
+| `check_setup` | Check the OS credential store and JobSpy availability without showing API keys. |
 
 Searches accept a job title or keywords, a location, a remote filter, and a posting age limit. For example, these arguments work with `search_jobs`:
 
@@ -96,6 +133,8 @@ python -m unittest discover -s tools -p "test_*.py" -v
 ```
 
 The tests use fake credentials and local fixtures. They do not call job providers.
+
+The optional native credential-store test creates and removes a uniquely named dummy entry. Enable it with `JPOST_TEST_OS_KEYRING=1`; it does not use your saved Adzuna entry.
 
 To check the built server over MCP without running a job search:
 
