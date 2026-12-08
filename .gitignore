@@ -1,0 +1,23 @@
+# Local builds and Python environments
+*.exe
+/jpost-standalone
+/jpostsearch
+/venv/
+/.venv/
+__pycache__/
+*.py[cod]
+
+# Local credentials and settings
+.env
+.env.*
+!.env.example
+settings.json
+*.pem
+*.key
+
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log
